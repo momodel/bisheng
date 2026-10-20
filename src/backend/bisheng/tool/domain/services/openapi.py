@@ -1,5 +1,4 @@
 import json
-from typing import Dict
 
 from bisheng.tool.domain.const import AuthMethod, AuthType
 
@@ -100,11 +99,11 @@ class OpenApiSchema:
     def parse_openapi_tool_params(
         name: str,
         description: str,
-        extra: str | Dict,
+        extra: str | dict,
         server_host: str,
         auth_method: int,
-        auth_type: str = None,
-        api_key: str = None,
+        auth_type: str | None = None,
+        api_key: str | None = None,
     ):
         if isinstance(extra, str):
             extra = json.loads(extra)
@@ -127,6 +126,7 @@ class OpenApiSchema:
             "headers": headers,
             "api_key": api_key,
             "url": server_host,
+            "request_timeout": 300,
             "description": name + description if description else name,
         }
         return params
