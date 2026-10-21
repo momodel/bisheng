@@ -581,6 +581,8 @@ class FGAProjectionAdapter:
         await self._client.write_tuples(
             writes=[self._tuple(row) for row in writes],
             deletes=[self._tuple(row) for row in deletes],
+            # Shared visibility can already exist outside this source ledger.
+            ignore_duplicate_writes=True,
         )
         canonical = "\n".join(
             "\0".join((row.action, row.user, row.relation, row.object)) for row in (*writes, *deletes)

@@ -1184,6 +1184,7 @@ domain 对业务 model/repository 的 import 必须由架构测试禁止。正�
 | 29 | 模型 active 被误当成运行时撤权开关会制造资源规模 fan-out | 停用一个广泛使用的模型时产生不必要的大批 tuple 清理和复杂原子切换 | active 只在 Grant command 中控制可分配性；已有 Grant 不变，删除前逐绑定清零并由引用门禁阻断最终删除 |
 | 30 | 管理员管理范围与个人内容可见范围不是同一业务语义 | super_admin 身份把“我加入的”扩成平台全量 | visible 专用 facade 禁止 identity shortcut；具体 action 保持 C4 顺序 |
 | 31 | 列表路径成本取决于候选规模、可见率、业务过滤和继承比例 | 把 joined 的 ID-first 或文件的 candidate-first 机械推广到所有列表 | §3 决策14入口登记 + BENCH-01 业务链路阶段 |
+| 32 | Store 中已有的共享 `visible` tuple 不一定出现在本次 SQL source ledger 中；重复 WRITE 默认会拒绝整个原子请求 | 应用上线时 action tuple 仍缺失而 visible 已存在，写入失败后被判定为 `MIXED` 并进入 `FAILED_CLOSED`；重复下线不是必要条件 | `FGAProjectionAdapter.write_atomic` 使用服务端 `on_duplicate=ignore`，保留同一原子请求中的全部 writes/deletes、版本围栏与 higher-consistency after-state 校验；不忽略其他写入错误，也不根据读前结果过滤计划 |
 
 ---
 
@@ -1949,6 +1950,7 @@ D3 已完成全部旧运行数据退役，D6 没有延后的 cleanup 窗口。�
 
 | 日期 | 改动 | 触发原因 |
 |---|---|---|
+| 2026-10-21 | 原子权限投影使用服务端 `on_duplicate=ignore` 接受已有目标 tuple；继续校验完整 after state，并覆盖已有 visible 时的上线成功、写入拒绝和校验缺失路径 | 工作流上线操作 269 因已有用户组 visible tuple 被拒绝整笔写入，随后进入 `FAILED_CLOSED` |
 | 2026-08-13 | 对单槽浅层 visible、inactive 既有授权保持、删除零引用门禁、旧系统单次迁移、列表路径、契约/依赖/测试/可观测执行 24 项 Design 接手测试与 Constitution Check；复审 LGTM，停在 Design ★ | `/sdd-review ... design` |
 | 2026-08-13 | 将模型 `active` 收窄为“是否可用于新增/变更授权”：停用不影响已有 Grant；删除必须先撤销或替换全部绑定，并在引用/source projection/live tuple 清零后完成。可见执行关系改为单槽浅层 `visible`，移除 A/B 槽、switch、双写和 Catalog 4-tuple 切换；保留来源引用计数、ledger、reconcile 与旧系统单次迁移 | 用户确认界面语义“关闭后不能再用它授权，已有授权不受影响；删除必须先清理绑定关系” |
 | 2026-08-20 | 将资源权限投影状态从普通鉴权停服条件中解耦：非 CURRENT 期间继续执行 higher-consistency OpenFGA action/visible 决策，只冻结同资源新的权限配置写；`my-permissions` 降级为 OpenFGA 逐动作结果且不展示 staged SQL 来源 | 用户确认增加查看者等权限修改不得影响已有授权的正常鉴权 |
