@@ -1,13 +1,35 @@
-"""URL boundaries for credentials sent to a configured NEW API gateway."""
+"""Credential boundaries and credit errors for NEW API gateways."""
 
+import json
 import posixpath
 from urllib.parse import unquote, urlsplit
 
 from bisheng.common.errcode.user import NewApiInsufficientCreditsError
 
 
+def check_newapi_credit_error(body: object) -> None:
+    """Translate an explicit pre-consumption failure from an SDK body or API text."""
+    if isinstance(body, str):
+        try:
+            body = json.loads(body)
+        except json.JSONDecodeError:
+            return
+    if not isinstance(body, dict):
+        return
+    details = body.get("error", body)
+    if isinstance(details, dict) and details.get("code") == "pre_consume_token_quota_failed":
+        raise NewApiInsufficientCreditsError(
+            error_type="quota_exhausted", detail=json.dumps(details, ensure_ascii=False)
+        )
+
+
 def check_personal_model_error(error: Exception, personal_key_used: bool) -> None:
-    """Apply the personal billing contract only to NEW API invalid-token responses."""
+    """Translate explicit credit failures and personal NEW API invalid tokens."""
+    try:
+        check_newapi_credit_error(getattr(error, "body", None))
+        check_newapi_credit_error({"code": getattr(error, "code", None)})
+    except NewApiInsufficientCreditsError as credit_error:
+        raise credit_error from error
     if not personal_key_used or getattr(error, "status_code", None) != 401:
         return
     body = getattr(error, "body", None)

@@ -75,7 +75,7 @@ export function ChatErrorCard({ errorType, detail, fallbackMessage, onRetry }: C
     const [showDetail, setShowDetail] = useState(false);
 
     const key = errorType && KNOWN_TYPES.has(errorType) ? errorType : 'unknown';
-    const title = localize(`com_linsight_error_title_${key}`);
+    const title = localize(key === 'quota_exhausted' ? 'api_errors.10643' : `com_linsight_error_title_${key}`);
     const desc = localize(`com_linsight_error_desc_${key}`);
     const hint = localize(`com_linsight_error_hint_${key}`);
     const rawDetail = detail || fallbackMessage || '';

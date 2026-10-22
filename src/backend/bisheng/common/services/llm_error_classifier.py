@@ -84,6 +84,7 @@ _QUOTA_SIGNATURES: tuple[str, ...] = (
     "arrearage",
     "insufficient balance",
     "余额不足",
+    "积分不足",
     "欠费",
     # one-api / new-api style relay gateways (what kimi-k3 sits behind here). The
     # gateway PRE-DEDUCTS an estimated cost before forwarding, so the body is

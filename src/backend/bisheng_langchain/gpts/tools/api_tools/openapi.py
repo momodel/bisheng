@@ -3,7 +3,7 @@ from typing import Any
 from langchain_core.tools import BaseTool
 from loguru import logger
 
-from bisheng.common.utils.newapi import matches_gateway
+from bisheng.common.utils.newapi import check_newapi_credit_error, matches_gateway
 from bisheng_langchain.utils.openapi import convert_openapi_field_value
 
 from .base import APIToolBase, MultArgsSchemaTool
@@ -118,6 +118,7 @@ class OpenApiTools(APIToolBase):
             resp = self.client.delete(path, params=params, json=json_data, **extra)
         else:
             raise Exception(f"http method is not support: {method}")
+        check_newapi_credit_error(resp.text)
         if resp.status_code != 200:
             logger.info(f"api_call_fail code={resp.status_code} res={resp.text}")
             raise Exception(f"api_call_fail: {resp.status_code} {resp.text}")
@@ -146,6 +147,7 @@ class OpenApiTools(APIToolBase):
             resp = await self.async_client.adelete(path, params=params, json=json_data, **extra)
         else:
             raise Exception(f"http method is not support: {method}")
+        check_newapi_credit_error(resp)
         return resp
 
     @classmethod
