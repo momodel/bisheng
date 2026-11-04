@@ -1,8 +1,18 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
 import { getAttachmentUrl } from '~/api/chatApi';
+import { resolveKnowledgePreviewUrl } from '~/pages/knowledge/FilePreview/previewUrlUtils';
 import DialogImage from './DialogImage';
 import { InvalidImagePlaceholder } from './InvalidImagePlaceholder';
+
+function resolveImageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  // MinIO returns both absolute and hostless signed links.
+  if (url.startsWith('/bisheng/') || /^https?:\/\//.test(url)) {
+    return resolveKnowledgePreviewUrl(url);
+  }
+  return url;
+}
 
 /**
  * An image a user attached to a message: thumbnail, click to view full screen.
@@ -25,12 +35,7 @@ export function MessageImage({
   /** Link the client already holds from the upload, if any. */
   initialUrl?: string;
 }) {
-  // Stored links carry the internal storage host, which the browser can't
-  // reach — same swap the download card does.
-  const toReachable = (u?: string | null) =>
-    u ? u.replace(/https?:\/\/[^/]+/, __APP_ENV__.BASE_URL) : null;
-
-  const [url, setUrl] = useState<string | null>(toReachable(initialUrl));
+  const [url, setUrl] = useState(() => resolveImageUrl(initialUrl));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -40,7 +45,7 @@ export function MessageImage({
       if (!initialUrl) {
         return;
       }
-      setUrl(toReachable(initialUrl));
+      setUrl(resolveImageUrl(initialUrl));
       return;
     }
     setFailed(false);
@@ -53,7 +58,8 @@ export function MessageImage({
         return;
       }
       if (fresh) {
-        setUrl(toReachable(fresh));
+        setUrl(resolveImageUrl(fresh));
+        setFailed(false);
       } else if (!initialUrl) {
         setFailed(true);
       }
