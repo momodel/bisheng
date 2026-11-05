@@ -8,10 +8,18 @@ import { InvalidImagePlaceholder } from './InvalidImagePlaceholder';
 function resolveImageUrl(url?: string | null): string | null {
   if (!url) return null;
   // MinIO returns both absolute and hostless signed links.
-  if (url.startsWith('/bisheng/') || /^https?:\/\//.test(url)) {
+  if (/^\/(bisheng|tmp-dir)\//.test(url) || /^https?:\/\//.test(url)) {
     return resolveKnowledgePreviewUrl(url);
   }
   return url;
+}
+
+interface MessageImageProps {
+  conversationId?: string;
+  fileId?: string;
+  altText?: string;
+  /** Link the client already holds from the upload, if any. */
+  initialUrl?: string;
 }
 
 /**
@@ -28,13 +36,7 @@ export function MessageImage({
   fileId,
   altText,
   initialUrl,
-}: {
-  conversationId?: string;
-  fileId?: string;
-  altText?: string;
-  /** Link the client already holds from the upload, if any. */
-  initialUrl?: string;
-}) {
+}: MessageImageProps) {
   const [url, setUrl] = useState(() => resolveImageUrl(initialUrl));
   const [failed, setFailed] = useState(false);
 

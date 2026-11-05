@@ -1,6 +1,6 @@
 /**
  * Normalize MinIO share URLs for Client fetch/media under `/workspace`.
- * nginx only proxies `^/(workspace/bisheng|bisheng|tmp-dir)/` — paths like
+ * nginx proxies `^/(workspace/)?(bisheng|tmp-dir)/` — paths like
  * `/workspace/workspace/bisheng/...` fall through to SPA index.html.
  */
 export function resolveKnowledgePreviewUrl(url: string): string {
