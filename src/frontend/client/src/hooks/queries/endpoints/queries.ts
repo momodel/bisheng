@@ -6,21 +6,6 @@ import { getKnowledgeStatusApi } from '~/api';
 import { BsConfig, QueryKeys, TEndpointsConfig, TStartupConfig, dataService } from '~/types/chat';
 import store from '~/store';
 
-const externalUrlRE = /^(?:https?:|data:|blob:|\/\/)/i;
-
-function getAppBaseUrl() {
-  return (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
-}
-
-function withAppBaseUrl(url?: string) {
-  if (!url) return '';
-  if (externalUrlRE.test(url)) return url;
-
-  const baseUrl = getAppBaseUrl();
-  if (!baseUrl || url.startsWith(`${baseUrl}/`)) return url;
-  return url.startsWith('/') ? `${baseUrl}${url}` : `${baseUrl}/${url}`;
-}
-
 export const useGetEndpointsQuery = <TData = TEndpointsConfig>(
   config?: UseQueryOptions<TEndpointsConfig, unknown, TData>,
 ): QueryObserverResult<TData> => {
@@ -75,14 +60,7 @@ export const useGetBsConfig = (
       if (!data.skillEntry) data.skillEntry = { enabled: false };
       if (!data.shougang) data.shougang = { enabled: false };
 
-      // Update favicon
-      if (data.assistantIcon.image) {
-        const favicon = document.createElement('link');
-        favicon.type = 'image/x-icon';
-        favicon.rel = 'shortcut icon';
-        favicon.href = withAppBaseUrl(data.assistantIcon.image);
-        document.head.appendChild(favicon);
-      }
+      // The brand runtime owns the tab favicon; assistant icons are chat avatars.
       return data;
     }),
     {
@@ -115,8 +93,8 @@ export const useModelBuilding = () => {
       return true
     },
     refetchOnWindowFocus: false,
-    enabled: shouldPoll, // 由状态控制是否启用查询
-    refetchInterval: shouldPoll ? 3000 : false, // 轮询间隔3秒，停止时设为false
+    enabled: shouldPoll,
+    refetchInterval: shouldPoll ? 3000 : false,
   });
 
   return [data === undefined ? true : data, refetch] as const;
