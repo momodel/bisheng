@@ -1,4 +1,11 @@
 {
+  "chatCitation": {
+    "loadingDetails": "Loading source details...",
+    "noPermission": "No permission",
+    "noDetails": "No source details available",
+    "noSummary": "No summary available",
+    "referenceLabel": "{{source}} citation {{label}}"
+  },
   "questionHelper": {
     "title": "Generated questions",
     "download": "Download Excel",

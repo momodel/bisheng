@@ -1,7 +1,10 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as Popover from '@radix-ui/react-popover';
-import { Outlined } from 'bisheng-icons';
 import ReactMarkdown from 'react-markdown';
+import { MarkdownCode } from './MarkdownCode';
+export { MarkdownCode as code, MarkdownCodeNoExecution as codeNoExecution } from './MarkdownCode';
+const code = memo(MarkdownCode);
+import { MarkdownLink, ArtifactLinkAnchor, type AnchorProps, type ArtifactLinkResolver } from './MarkdownLink';
+import { Citation } from './MarkdownCitation';
 import { useRecoilValue } from 'recoil';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeKatex from 'rehype-katex';
@@ -15,741 +18,47 @@ import type { Pluggable } from 'unified';
 import {
   ArtifactProvider,
   CodeBlockProvider,
-  useCodeBlockContext,
-  useToastContext,
 } from '~/Providers';
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { remarkCitationPlugin } from '~/components/Artifacts/remarkCitationPlugin';
-import CodeBlock from '~/components/Messages/Content/CodeBlock';
-import { useFileDownload } from '~/hooks/queries/data-provider';
-import { PermissionTypes, Permissions } from '~/types/chat';
-import useHasAccess from '~/hooks/Roles/useHasAccess';
-import useLocalize from '~/hooks/useLocalize';
 import useMediaQuery from '~/hooks/useMediaQuery';
 import usePrefersMobileLayout from '~/hooks/usePrefersMobileLayout';
 import store from '~/store';
-import { handleDoubleClick, langSubset, preprocessLaTeX } from '~/utils';
+import { langSubset, preprocessLaTeX } from '~/utils';
 import { getCitationDetail, resolveCitationDetails, type ChatCitation } from '~/api/chatApi';
 import {
-  buildCitationPreview,
   createCitationDetailMap,
-  getCitationClassName,
   getCitationDocumentUrl,
-  getCitationSourceLabel,
-  getLegacyCitationPreview,
   isRagCitation,
-  normalizeCitationType,
   transformPrivateCitations,
   type CitationDetailLoader,
   type CitationDisplayData,
-  type CitationPreview,
 } from './citationUtils';
 import type { CitationReferencesDesktopPayload } from './CitationReferencesDrawer';
 import CitationDocumentPreviewDrawer, { type CitationDocumentPreviewState } from './CitationDocumentPreviewDrawer';
-import { isDeliverableLinkHref } from '~/components/Linsight/Artifacts/artifactUtils';
-import { CitationSourceIcon } from './CitationSourceIcon';
-import MermaidBlock from './Mermaid'
-import Echarts from './Echarts'
 
-// const ECharts = lazy(() => import('./Echarts')); // cdn
-// const MermaidBlock = lazy(() =>
-//   import(
-//     /* webpackChunkName: "mermaid" */
-//     /* webpackPrefetch: false */
-//     /* webpackPreload: false */
-//     './Mermaid'
-//   )
-// );
-
-type TCodeProps = {
-  inline?: boolean;
-  className?: string;
-  children: React.ReactNode;
-};
-
-export const code: React.ElementType = memo(({ className, children }: TCodeProps) => {
-  const canRunCode = useHasAccess({
-    permissionType: PermissionTypes.RUN_CODE,
-    permission: Permissions.USE,
-  });
-  const match = /language-(\w+)/.exec(className ?? '');
-  const lang = match && match[1];
-  const isMath = lang === 'math';
-  const isSingleLine = typeof children === 'string' && children.split('\n').length === 1;
-
-  const { getNextIndex, resetCounter } = useCodeBlockContext();
-  const blockIndex = useRef(getNextIndex(isMath || isSingleLine)).current;
-
-  useEffect(() => {
-    resetCounter();
-  }, [children, resetCounter]);
-
-  if (isMath) {
-    return <>{children}</>;
-  } else if (isSingleLine) {
-    return (
-      <code onDoubleClick={handleDoubleClick} className={className}>
-        {children}
-      </code>
-    );
-  } else {
-    if (lang === 'echarts') return <Echarts option={String(children)} />
-    if (lang === 'mermaid') return <MermaidBlock>{String(children).trim()}</MermaidBlock>
-    return <CodeBlock
-      lang={lang ?? 'text'}
-      codeChildren={children}
-      blockIndex={blockIndex}
-      allowExecution={canRunCode}
-    />
-  }
-});
-
-export const codeNoExecution: React.ElementType = memo(({ className, children }: TCodeProps) => {
-  const match = /language-(\w+)/.exec(className ?? '');
-  const lang = match && match[1];
-
-  if (lang === 'math') {
-    return children;
-  } else if (typeof children === 'string' && children.split('\n').length === 1) {
-    return (
-      <code onDoubleClick={handleDoubleClick} className={className}>
-        {children}
-      </code>
-    );
-  } else {
-    return <CodeBlock lang={lang ?? 'text'} codeChildren={children} allowExecution={false} />;
-  }
-});
-
-type TAnchorProps = {
-  href: string;
-  children: React.ReactNode;
-};
-
-export const a: React.ElementType = memo(({ href, children }: TAnchorProps) => {
+export const a: React.ElementType = memo(({ href, children }: AnchorProps) => {
   const user = useRecoilValue(store.user);
-  const { showToast } = useToastContext();
-  const localize = useLocalize();
-
-  const {
-    file_id = '',
-    filename = '',
-    filepath,
-  } = useMemo(() => {
-    const pattern = new RegExp(`(?:files|outputs)/${user?.id}/([^\\s]+)`);
-    const match = href.match(pattern);
-    if (match && match[0]) {
-      const path = match[0];
-      const parts = path.split('/');
-      const name = parts.pop();
-      const file_id = parts.pop();
-      return { file_id, filename: name, filepath: path };
-    }
-    return { file_id: '', filename: '', filepath: '' };
-  }, [user?.id, href]);
-
-  const { refetch: downloadFile } = useFileDownload(user?.id ?? '', file_id);
-  const props: { target?: string; onClick?: React.MouseEventHandler } = { target: '_new' };
-
-  // In-page anchor (e.g. a generated table-of-contents `#heading`, or a gfm
-  // footnote ref). The default `target="_new"` would spawn a blank tab; instead
-  // scroll the matching element into view within the current markdown panel.
-  if (href?.startsWith('#')) {
-    const handleAnchorClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
-      event.preventDefault();
-      const raw = href.slice(1);
-      // href may arrive percent-encoded or as raw CJK; tolerate malformed `%`.
-      let id = raw;
-      try {
-        id = decodeURIComponent(raw);
-      } catch {
-        id = raw;
-      }
-      if (!id) {
-        return;
-      }
-      const scope = event.currentTarget.closest('.bs-mkdown') ?? document;
-      const target =
-        (scope.querySelector(`[id="${CSS.escape(id)}"]`) as HTMLElement | null) ??
-        document.getElementById(id);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
-    return (
-      <a href={href} onClick={handleAnchorClick}>
-        {children}
-      </a>
-    );
-  }
-
-  if (!file_id || !filename) {
-    return (
-      <a href={href} {...props}>
-        {children}
-      </a>
-    );
-  }
-
-  const handleDownload = async (event: React.MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    try {
-      const stream = await downloadFile();
-      if (stream.data == null || stream.data === '') {
-        console.error('Error downloading file: No data found');
-        showToast({
-          status: 'error',
-          message: localize('com_ui_download_error'),
-        });
-        return;
-      }
-      const link = document.createElement('a');
-      link.href = stream.data;
-      link.setAttribute('download', filename);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(stream.data);
-    } catch (error) {
-      console.error('Error downloading file:', error);
-    }
-  };
-
-  props.onClick = handleDownload;
-  props.target = '_blank';
-
-  return (
-    <a
-      href={filepath.startsWith('files/') ? `/api/${filepath}` : `/api/files/${filepath}`}
-      {...props}
-    >
-      {children}
-    </a>
-  );
+  return <MarkdownLink href={href} userId={user?.id ?? ''}>{children}</MarkdownLink>;
 });
 
-type ArtifactLinkResolver = (href: string) => unknown | undefined;
-
-type ArtifactLinkAnchorProps = TAnchorProps & {
-  resolveArtifactLink: ArtifactLinkResolver;
-  onArtifactPreview: (file: unknown) => void;
-};
-
-/** Linsight deliverable preview: map markdown file links to workspace artifacts. */
-const ArtifactLinkAnchor = memo(({
-  href,
-  children,
-  resolveArtifactLink,
-  onArtifactPreview,
-}: ArtifactLinkAnchorProps) => {
-  const localize = useLocalize();
-  const matched = useMemo(() => resolveArtifactLink(href), [href, resolveArtifactLink]);
-  const isPhantom = !matched && typeof href === 'string' && isDeliverableLinkHref(href);
-  // Once per link rather than per render (the component is memo'd but still
-  // re-renders with its parent): support needs to tell "the model claimed a file
-  // it never wrote" from "our resolver failed to match a real one".
-  useEffect(() => {
-    if (isPhantom) {
-      console.warn('[Linsight] deliverable link matches no artifact of this run:', href);
-    }
-  }, [isPhantom, href]);
-
-  if (matched) {
-    return (
-      <button
-        type="button"
-        className="text-blue-600 underline transition-colors hover:text-blue-700"
-        onClick={() => onArtifactPreview(matched)}
-      >
-        {children}
-      </button>
-    );
-  }
-  // The model named a deliverable this run never produced. Don't navigate (the
-  // relative output/ path is not a route), and don't keep it blue either — a blue
-  // span that does nothing reads as a broken app rather than as a model that
-  // overstated itself. Muted + an explicit badge, the same treatment an
-  // unresolvable image ref gets below.
-  if (isPhantom) {
-    return (
-      <span className="text-gray-400" title={localize('com_linsight_deliverable_not_generated_hint')}>
-        {children}
-        <span className="ml-1 text-xs">{localize('com_linsight_deliverable_not_generated')}</span>
-      </span>
-    );
-  }
-  return React.createElement(a, { href, children });
-});
-
-type TParagraphProps = {
+interface ParagraphProps {
   children: React.ReactNode;
 };
 
-export const p: React.ElementType = memo(({ children }: TParagraphProps) => {
+export const p: React.ElementType = memo(({ children }: ParagraphProps) => {
   return <p className="mb-2 whitespace-pre-wrap">{children}</p>;
 });
 
 const cursor = ' ';
 
-type TContentProps = {
+interface ContentProps {
   content: string;
   showCursor?: boolean;
   isLatestMessage: boolean;
   citations?: ChatCitation[] | null;
   messageId?: string;
   onOpenCitationPanel?: (payload: CitationReferencesDesktopPayload) => void;
-};
-
-function CitationPreviewCard({
-  preview,
-  detail,
-  isLoading,
-  error,
-  notPermitted,
-  onCardClick,
-  onOpenDocumentPreview,
-}: {
-  preview: CitationPreview | null;
-  detail?: ChatCitation | null;
-  isLoading: boolean;
-  error: boolean;
-  notPermitted?: boolean;
-  onCardClick?: () => void;
-  onOpenDocumentPreview?: () => void;
-}) {
-  if (isLoading) {
-    return (
-      <div className="flex min-h-[120px] w-[320px] max-w-[calc(100vw-32px)] items-center justify-center rounded-lg bg-white text-sm text-text-3 shadow-[0_4px_19px_rgba(34,34,34,0.07)]">
-        <Outlined.Loading className="mr-2 size-4 animate-spin" />
-        加载溯源详情...
-      </div>
-    );
-  }
-
-  // Backend returned 404: the viewer has no permission for this source (or it no
-  // longer exists). Product decision: show "no permission", not "no source detail".
-  if (notPermitted) {
-    return (
-      <div className="w-[320px] max-w-[calc(100vw-32px)] rounded-lg bg-white p-4 text-sm text-text-3 shadow-[0_4px_19px_rgba(34,34,34,0.07)]">
-        暂无权限
-      </div>
-    );
-  }
-
-  if (error || !preview) {
-    return (
-      <div className="w-[320px] max-w-[calc(100vw-32px)] rounded-lg bg-white p-4 text-sm text-text-3 shadow-[0_4px_19px_rgba(34,34,34,0.07)]">
-        暂无溯源详情
-      </div>
-    );
-  }
-
-  const isWeb = preview.type === 'web';
-  const cardClassName = 'group relative cursor-pointer w-[320px] max-w-[calc(100vw-32px)] overflow-hidden rounded-lg bg-white text-text-1 shadow-[0_4px_19px_rgba(34,34,34,0.07)]';
-  const titleClassName = 'min-w-0 flex-1 truncate text-[14px] font-medium leading-5 text-text-1';
-  const titleContainerClassName = 'bg-white p-3';
-  // Web link titles hover to a fixed blue (matches the web hover arrow #1B61E6),
-  // not the blue⇄green brand theme — they're generic external links, not a brand action.
-  const interactiveTitleClassName = `${titleClassName} transition-colors duration-200 group-hover:text-[#1B61E6]`;
-  const ragTitleClassName = 'min-w-0 truncate text-[14px] font-medium leading-[22px] text-text-1';
-  const formatSourceMeta = (value?: string) => {
-    if (!value) {
-      return '';
-    }
-
-    const normalizedValue = value.trim();
-    const matched = normalizedValue.match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})/);
-    if (matched) {
-      return `${matched[1]} ${matched[2]}`;
-    }
-
-    return normalizedValue;
-  };
-  const splitRagTitle = (value?: string) => {
-    const normalizedValue = String(value || '').trim();
-    const matched = normalizedValue.match(/^(.*?)(\.[a-zA-Z0-9]+)$/);
-
-    if (!matched) {
-      return {
-        name: normalizedValue,
-        extension: '',
-      };
-    }
-
-    return {
-      name: matched[1],
-      extension: matched[2],
-    };
-  };
-  const renderWebHoverIcon = () => (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="hidden shrink-0 group-hover:block"
-      aria-hidden="true"
-    >
-      <g clipPath="url(#citation-web-hover-icon-clip)">
-        <path d="M16 0H0V16H16V0Z" fill="white" fillOpacity="0.01" />
-        <path d="M5.33398 10.6667L11.0007 5" stroke="#1B61E6" strokeWidth="1.33333" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M5 5H11V11" stroke="#1B61E6" strokeWidth="1.33333" strokeLinecap="round" strokeLinejoin="round" />
-      </g>
-      <defs>
-        <clipPath id="citation-web-hover-icon-clip">
-          <rect width="16" height="16" fill="white" />
-        </clipPath>
-      </defs>
-    </svg>
-  );
-
-  const formattedSourceMeta = isWeb ? formatSourceMeta(preview.sourceMeta) : '';
-  const ragTitleParts = splitRagTitle(preview.title);
-  // RAG snippets come from Markdown. Strip Markdown image syntax (![alt](url))
-  // and raw HTML tags (e.g. <div><img src=...>) — both render as link/markup
-  // noise in this plain-text snippet — then drop whitespace-only lines so the
-  // line-clamp budget is spent on real text.
-  const ragSnippetText = String(preview.snippet || '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .join('\n');
-
-  const renderWebTitle = () => {
-    const titleContent = (
-      <>
-        <span className="min-w-0 flex-1 truncate">{preview.title}</span>
-        {preview.link && renderWebHoverIcon()}
-      </>
-    );
-
-    return (
-      <div className={`flex items-center gap-2 ${preview.link ? interactiveTitleClassName : titleClassName}`}>
-        {titleContent}
-      </div>
-    );
-  };
-
-  const renderRagTitle = () => (
-    <div className="flex items-center gap-2 bg-white p-3">
-      <CitationSourceIcon detail={detail} preview={preview} type={preview.type} />
-      <div className="flex min-w-0 flex-1 items-center gap-1">
-        <span
-          className={`${onOpenDocumentPreview ? `${ragTitleClassName} transition-colors duration-200 group-hover:text-blue-600` : ragTitleClassName} min-w-0 truncate`}
-          title={preview.title}
-        >
-          {ragTitleParts.name || preview.title}
-        </span>
-        {ragTitleParts.extension && (
-          <span className={`${onOpenDocumentPreview ? 'shrink-0 text-[14px] font-medium leading-[22px] text-text-1 transition-colors duration-200 group-hover:text-blue-600' : 'shrink-0 text-[14px] font-medium leading-[22px] text-text-1'}`}>
-            {ragTitleParts.extension}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-
-  const renderWebPreview = () => (
-    <>
-      <div className={titleContainerClassName}>
-        {renderWebTitle()}
-      </div>
-      <div className="px-4 pb-0">
-        <div className="border-l-2 border-border-base pl-3 text-[12px] leading-6 text-text-2">
-          <div className="line-clamp-4 whitespace-pre-wrap break-words">
-            {preview.snippet || '暂无内容摘要'}
-          </div>
-        </div>
-        <div className="mt-3 min-h-6 text-text-3">
-          <div className="flex min-w-0 items-center gap-2 pb-0">
-            <CitationSourceIcon detail={detail} preview={preview} type={preview.type} ragIconVariant="knowledge" />
-            <span className="w-[90px] min-w-0 truncate text-[12px] font-medium leading-5">{preview.sourceName}</span>
-            {formattedSourceMeta && <span className="ml-auto shrink-0 text-[12px] font-normal leading-5">{formattedSourceMeta}</span>}
-          </div>
-        </div>
-      </div>
-    </>
-  );
-
-  const renderRagPreview = () => (
-    <>
-      {renderRagTitle()}
-      <div className="px-4 pb-0">
-        <div className="border-l-2 border-border-base pl-3 text-[12px] leading-6 text-text-2">
-          <div className="line-clamp-4 whitespace-pre-wrap break-words">
-            {ragSnippetText || '暂无内容摘要'}
-          </div>
-        </div>
-        <div className="mt-3 min-h-6 text-text-3">
-          <div className="flex min-w-0 items-center gap-2 pb-0">
-            <CitationSourceIcon detail={detail} preview={preview} type={preview.type} ragIconVariant="knowledge" clipAsCircle={false} />
-            <span className="w-[90px] min-w-0 truncate text-[12px] font-medium leading-5">{preview.sourceName}</span>
-            {formattedSourceMeta && <span className="shrink-0 text-[12px] font-normal leading-5">{formattedSourceMeta}</span>}
-          </div>
-        </div>
-      </div>
-    </>
-  );
-
-  return (
-    <div className={cardClassName} onClick={onCardClick}>
-      {isWeb ? renderWebPreview() : renderRagPreview()}
-    </div>
-  );
-}
-
-const Citation = ({
-  data: rawData,
-  children,
-  initialDetail,
-  initialNotPermitted,
-  webContent,
-  loadCitationDetail,
-  popoverKey,
-  activePopoverKey,
-  onActivePopoverKeyChange,
-  onClosePopover,
-  onOpenDocumentPreview,
-  citationPreviewUsesHover,
-}: {
-  data: Partial<CitationDisplayData>;
-  children: React.ReactNode;
-  initialDetail?: ChatCitation | null;
-  /** Pre-resolved on load: the batch /citations/resolve omitted this citation,
-      i.e. the viewer has no permission. Renders "no permission" + un-clickable
-      from the start, without waiting for a per-marker 404. */
-  initialNotPermitted?: boolean;
-  webContent?: any;
-  loadCitationDetail: CitationDetailLoader;
-  popoverKey: string;
-  activePopoverKey: string | null;
-  onActivePopoverKeyChange: (key: string | null) => void;
-  onClosePopover: (key: string) => void;
-  onOpenDocumentPreview: (detail: ChatCitation, itemId?: string, locateChunk?: boolean) => void;
-  /** False：先点角标出溯源卡片，再点卡片进全文。True：鼠标悬停出卡片，点角标直接进全文。 */
-  citationPreviewUsesHover: boolean;
-}) => {
-  const data = rawData ?? ({} as Partial<CitationDisplayData>);
-  const hasData = !!rawData;
-
-  const isOpen = activePopoverKey === popoverKey;
-  const [detail, setDetail] = useState<ChatCitation | null>(initialDetail ?? null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(false);
-  // Backend 404 → viewer lacks permission for this source. Renders "no permission"
-  // and makes the marker un-clickable (product decision). Seeded from the batch
-  // pre-resolve (initialNotPermitted) so the hint shows up-front; the per-marker
-  // 404 path still sets it for citations the batch didn't cover.
-  const [notPermitted, setNotPermitted] = useState(!!initialNotPermitted);
-  const closeTimerRef = useRef<number | null>(null);
-  const citationClassName = getCitationClassName(data.type);
-  const legacyPreview = data.ref?.startsWith('citation:')
-    ? getLegacyCitationPreview(webContent, data.label)
-    : null;
-  const preview = legacyPreview ?? buildCitationPreview(detail, data);
-
-  const fetchDetail = async () => {
-    if (detail || notPermitted || legacyPreview || !data.citationId || data.citationId.startsWith('citation:')) {
-      return detail;
-    }
-
-    setIsLoading(true);
-    setError(false);
-    try {
-      const nextDetail = await loadCitationDetail(data.citationId);
-      setDetail(nextDetail);
-      return nextDetail;
-    } catch (err: any) {
-      if (err?.citationForbidden) {
-        setNotPermitted(true);
-      } else {
-        console.error('Failed to load citation detail:', err);
-        setError(true);
-      }
-      return null;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const openWebCitation = (url?: string, targetWindow?: Window | null) => {
-    if (!url) {
-      targetWindow?.close();
-      return;
-    }
-    if (targetWindow) {
-      targetWindow.opener = null;
-      targetWindow.location.href = url;
-      return;
-    }
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (closeTimerRef.current) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    onActivePopoverKeyChange(nextOpen ? popoverKey : null);
-    if (nextOpen) {
-      void fetchDetail();
-    }
-  };
-
-  const scheduleClose = () => {
-    if (closeTimerRef.current) {
-      window.clearTimeout(closeTimerRef.current);
-    }
-    closeTimerRef.current = window.setTimeout(() => {
-      onClosePopover(popoverKey);
-    }, 120);
-  };
-
-  const handleCitationClick = async (
-    event?: React.MouseEvent,
-    options?: { forceDocument?: boolean },
-  ) => {
-    event?.preventDefault();
-    event?.stopPropagation();
-
-    // No permission for this source — keep the marker inert: only toggle the hover
-    // card (so the "no permission" hint can show) and never open the viewer/link.
-    if (notPermitted) {
-      handleOpenChange(!isOpen);
-      return;
-    }
-
-    const isWebCitation = normalizeCitationType(preview?.type || data.type) === 'web';
-    if (isWebCitation && preview?.link) {
-      openWebCitation(preview.link);
-      return;
-    }
-
-    // H5 / coarse primary input: tap the badge toggles the floating preview card; opening the full viewer is only via the card (forceDocument).
-    if (!citationPreviewUsesHover && !options?.forceDocument) {
-      if (closeTimerRef.current) {
-        window.clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
-      }
-      handleOpenChange(!isOpen);
-      return;
-    }
-
-    const pendingWebWindow = isWebCitation ? window.open('about:blank', '_blank') : null;
-    const nextDetail = detail ?? await fetchDetail();
-    const nextPreview = legacyPreview ?? buildCitationPreview(nextDetail, data);
-    if (normalizeCitationType(nextPreview?.type || nextDetail?.type || data.type) === 'web') {
-      openWebCitation(nextPreview?.link, pendingWebWindow);
-      return;
-    }
-    pendingWebWindow?.close();
-
-    if (!nextDetail || !isRagCitation(nextDetail, data.type)) {
-      return;
-    }
-
-    if (closeTimerRef.current) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    // Clicking the hover card itself (forceDocument) should keep the popover
-    // visible — only dismiss it when the citation marker is what was clicked.
-    // Mouse-leave still closes it via scheduleClose.
-    if (!options?.forceDocument) {
-      onActivePopoverKeyChange(null);
-    }
-    onOpenDocumentPreview(nextDetail, data.itemId, true);
-  };
-
-  useEffect(() => {
-    if (initialDetail) {
-      setDetail(initialDetail);
-    }
-  }, [initialDetail]);
-
-  // The batch pre-resolve resolves AFTER mount, so initialNotPermitted flips from
-  // false → true asynchronously; reflect it (never flip back to clickable).
-  useEffect(() => {
-    if (initialNotPermitted) {
-      setNotPermitted(true);
-    }
-  }, [initialNotPermitted]);
-
-  useEffect(() => {
-    return () => {
-      if (closeTimerRef.current) {
-        window.clearTimeout(closeTimerRef.current);
-      }
-    };
-  }, []);
-
-  if (!hasData) {
-    return null;
-  }
-
-  return (
-    <Popover.Root open={isOpen} onOpenChange={handleOpenChange}>
-      <Popover.Trigger asChild>
-        <button
-          type="button"
-          data-citation-trigger="true"
-          data-citation-ref={data.ref}
-          data-citation-id={data.citationId}
-          data-citation-item-id={data.itemId}
-          data-citation-type={data.type}
-          data-citation-group-key={data.groupKey}
-          data-citation-chunk-id={data.chunkId}
-          aria-label={`${getCitationSourceLabel(data.type)}引用 ${data.label ?? ''}`}
-          onClick={handleCitationClick}
-          onMouseEnter={() => {
-            if (!citationPreviewUsesHover) return;
-            handleOpenChange(true);
-          }}
-          onMouseLeave={() => {
-            if (!citationPreviewUsesHover) return;
-            scheduleClose();
-          }}
-          className={`ml-2 inline-flex h-[18px] min-h-[18px] min-w-[18px] ${notPermitted ? 'cursor-default' : 'cursor-pointer'} select-none items-center justify-center rounded-full px-1 text-[12px] font-medium leading-none outline-none ring-blue-600/25 focus-visible:ring-2 ${citationClassName}`}
-        >
-          <span className="flex items-center justify-center">{children}</span>
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          side="top"
-          align="start"
-          sideOffset={8}
-          avoidCollisions
-          collisionPadding={16}
-          // Mark as a citation popover surface so the document-preview /
-          // references-panel outside-click handlers treat clicks here as
-          // "inside" — clicking the hover card must NOT collapse the preview
-          // (same as clicking the citation marker itself).
-          data-citation-popover-surface
-          data-citation-trigger="true"
-          onMouseEnter={() => {
-            if (!citationPreviewUsesHover) return;
-            handleOpenChange(true);
-          }}
-          onMouseLeave={() => {
-            if (!citationPreviewUsesHover) return;
-            scheduleClose();
-          }}
-          className="z-50 outline-none"
-        >
-          <CitationPreviewCard
-            preview={preview}
-            detail={detail}
-            isLoading={isLoading}
-            error={error}
-            notPermitted={notPermitted}
-            onCardClick={() => void handleCitationClick(undefined, { forceDocument: true })}
-            onOpenDocumentPreview={() => void handleCitationClick(undefined, { forceDocument: true })}
-          />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
 };
 
 // Absolute / already-loadable image src (http(s), protocol-relative, data:/blob:,
@@ -834,8 +143,8 @@ const Markdown = memo(({
   resolveImageSrc,
   resolveArtifactLink,
   onArtifactPreview,
-}: TContentProps & {
-  webContent: any;
+}: ContentProps & {
+  webContent?: Record<number, unknown> | false;
   /**
    * Optional async resolver for relative image refs inside the markdown. When
    * provided, a custom <img> renderer resolves `![](charts/x.png)` to a real URL
@@ -851,8 +160,8 @@ const Markdown = memo(({
   const LaTeXParsing = useRecoilValue<boolean>(store.LaTeXParsing);
   const isMobileLayout = usePrefersMobileLayout();
   /**
-   * 可精确指向且具备 hover 时用悬停打开溯源卡片、点击角标进全文；否则（触控为主）用点击切换卡片。
-   * 不按视口宽度区分，避免 PC 小窗或分屏宽度不足 1024px 时被误判为触控交互。
+   * Use hover previews for fine pointers and tap-to-toggle for touch input.
+   * Input capability, rather than viewport width, determines this interaction.
    */
   const citationPreviewUsesHover = useMediaQuery(
     '(hover: hover) and (pointer: fine)',
@@ -864,11 +173,11 @@ const Markdown = memo(({
     setActiveCitationPopoverKey((currentKey) => currentKey === popoverKey ? null : currentKey);
   }, []);
 
-  function filterMermaidBlocks(input) {
+  function filterMermaidBlocks(input: string) {
     const closedMermaidPattern = /```mermaid[\s\S]*?```/g;
     const openMermaidPattern = /```mermaid[\s\S]*$/g;
 
-    // 先删除未闭合的
+    // Hide unfinished Mermaid blocks until streaming closes them.
     if (!closedMermaidPattern.test(input)) {
       input = input.replace(openMermaidPattern, "");
     }
@@ -881,27 +190,14 @@ const Markdown = memo(({
       return { currentContent: '', citationMap: {} as Record<string, CitationDisplayData> };
     }
     const message = LaTeXParsing ? preprocessLaTeX(content) : content;
-    //         return `\`\`\`mermaid
-    //             graph TD
-    //               A[Next.js] --> B[Markdoc]
-    //               B --> C[Mermaid Node]
-    //               C --> D[渲染流程图]
-    //               D --> E{交互式图表}
-    // \`\`\``;
-    //     return `\`\`\`echarts
-    //     {"xAxis":{"type":"category","data":["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]},"yAxis":{"type":"value"},"series":[{"data":[120,200,150,80,70,110,130],"type":"bar"}]}
-    // \`\`\``
     const normalizedContent = filterMermaidBlocks(message)
-      // .replaceAll(/(\n\s{4,})/g, '\n   ') // 禁止4空格转代码
-      .replace(/(?<![\n\|])\n(?!\n)/g, '\n\n') // 单个换行符 处理不换行情况，例如：`Hello | There\nFriend
+      .replace(/(?<![\n\|])\n(?!\n)/g, '\n\n') // Preserve single line breaks in rendered messages.
     const { transformedContent, citationMap } = transformPrivateCitations(normalizedContent);
 
     return {
       currentContent: transformedContent,
       citationMap,
     };
-    // .replaceAll('(bisheng/', '(/bisheng/') // TODO 临时处理方案,以后需要改为markdown插件方式处理
-    // .replace(/\\[\[\]]/g, '$$') // 处理`\[...\]`包裹的公式
   }, [content, LaTeXParsing, isInitializing]);
 
   const rehypePlugins = useMemo(
@@ -1115,9 +411,10 @@ const Markdown = memo(({
             {
               code,
               a: resolveArtifactLink && onArtifactPreview
-                ? ({ href, children }: TAnchorProps) => (
+                ? ({ href, children }: AnchorProps) => (
                     <ArtifactLinkAnchor
                       href={href}
+                      fallback={a}
                       resolveArtifactLink={resolveArtifactLink}
                       onArtifactPreview={onArtifactPreview}
                     >
@@ -1156,7 +453,7 @@ const Markdown = memo(({
 
                     if (legacyIndexValue) {
                       const legacyIndex = Number(legacyIndexValue);
-                      if (webContent?.[legacyIndex - 1]) {
+                      if (webContent && webContent[legacyIndex - 1]) {
                         nodes.push(
                           <Citation
                             key={`legacy-${legacyIndexValue}-${matchIndex}-${citationKeyId}`}

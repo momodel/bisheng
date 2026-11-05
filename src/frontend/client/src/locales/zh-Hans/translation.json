@@ -1,4 +1,11 @@
 {
+  "chatCitation": {
+    "loadingDetails": "加载溯源详情...",
+    "noPermission": "暂无权限",
+    "noDetails": "暂无溯源详情",
+    "noSummary": "暂无内容摘要",
+    "referenceLabel": "{{source}}引用 {{label}}"
+  },
   "questionHelper": {
     "title": "相关试题内容",
     "download": "下载 Excel",

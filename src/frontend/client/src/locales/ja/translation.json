@@ -1,4 +1,11 @@
 {
+  "chatCitation": {
+    "loadingDetails": "参照元の詳細を読み込み中...",
+    "noPermission": "アクセス権限がありません",
+    "noDetails": "参照元の詳細がありません",
+    "noSummary": "概要がありません",
+    "referenceLabel": "{{source}}の引用 {{label}}"
+  },
   "questionHelper": {
     "title": "生成された問題",
     "download": "Excel をダウンロード",
