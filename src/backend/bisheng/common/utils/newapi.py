@@ -8,7 +8,7 @@ from bisheng.common.errcode.user import NewApiInsufficientCreditsError
 
 
 def check_newapi_credit_error(body: object) -> None:
-    """Translate an explicit pre-consumption failure from an SDK body or API text."""
+    """Translate explicit credit failures from an SDK body or API text."""
     if isinstance(body, str):
         try:
             body = json.loads(body)
@@ -17,7 +17,14 @@ def check_newapi_credit_error(body: object) -> None:
     if not isinstance(body, dict):
         return
     details = body.get("error", body)
-    if isinstance(details, dict) and details.get("code") == "pre_consume_token_quota_failed":
+    if not isinstance(details, dict):
+        return
+    code = details.get("code")
+    message = details.get("message", "")
+    user_quota_exhausted = (
+        code == "permission_denied" and isinstance(message, str) and message.startswith("用户额度不足")
+    )
+    if code == "pre_consume_token_quota_failed" or user_quota_exhausted:
         raise NewApiInsufficientCreditsError(
             error_type="quota_exhausted", detail=json.dumps(details, ensure_ascii=False)
         )

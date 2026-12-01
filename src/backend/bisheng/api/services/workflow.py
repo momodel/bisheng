@@ -20,6 +20,7 @@ from bisheng.api.v1.schemas import ChatResponse
 from bisheng.common.chat.utils import SourceType
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.common.errcode.flow import WorkFlowInitError, WorkFlowOnlineEditError
 from bisheng.common.errcode.http_error import NotFoundError
 from bisheng.common.errcode.permission import PermissionEnumerationIncompleteError
@@ -955,7 +956,10 @@ class WorkFlowService(BaseService):
             try:
                 _ = Workflow(flow_id, db_flow.name, login_user.user_id, version_info.data, False, 10, 10, None)
             except Exception as e:
-                raise WorkFlowInitError(msg=str(e))
+                logger.exception("Workflow initialization failed: flow_id={} version_id={}", flow_id, version_info.id)
+                if isinstance(e, BaseErrorCode):
+                    raise
+                raise WorkFlowInitError(msg=str(e)) from e
 
         await sync_application_publication(
             login_user,

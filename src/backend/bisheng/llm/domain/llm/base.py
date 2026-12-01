@@ -1,8 +1,12 @@
 from typing import Self
 
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
+from bisheng.common.errcode.llm_tenant import LLMModelNotAccessibleError
+from bisheng.common.errcode.server import NoLlmModelConfigError
+from bisheng.core.context.tenant import get_current_tenant_id
 from bisheng.user.domain.services.newapi import NewApiCredentialService
 
 from ..models import LLMDao, LLMModel, LLMServer
@@ -35,7 +39,17 @@ class BishengBase(BaseModel):
     @classmethod
     async def get_class_instance(cls, **kwargs: dict) -> Self:
         model_id: int | None = kwargs.pop("model_id", None)
+        if not model_id:
+            raise NoLlmModelConfigError()
         model_info, server_info = await cls.get_model_server_info(model_id)
+        if model_info is None:
+            logger.warning(
+                "Model unavailable during initialization: model_id={} client={} tenant_id={}",
+                model_id,
+                cls.__name__,
+                get_current_tenant_id(),
+            )
+            raise LLMModelNotAccessibleError()
         instance = cls(
             model_id=model_id,
             model_name=model_info.model_name,

@@ -18,6 +18,7 @@ from bisheng.common.errcode.assistant import (
     AssistantNotEditError,
     AssistantNotExistsError,
 )
+from bisheng.common.errcode.base import BaseErrorCode
 from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.common.schemas.telemetry.event_data_schema import NewApplicationEventData
 from bisheng.common.services import telemetry_service
@@ -604,7 +605,9 @@ class AssistantService(BaseService, AssistantUtils):
             try:
                 await tmp_agent.init_assistant()
             except Exception as e:
-                logger.exception("online agent init failed")
+                logger.exception("Assistant initialization failed: assistant_id={}", assistant_id)
+                if isinstance(e, BaseErrorCode):
+                    raise
                 raise AssistantInitError(exception=e, msg=f"Assistant onboarding failed: {e}") from e
         await sync_application_publication(
             login_user,

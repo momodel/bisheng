@@ -19,6 +19,11 @@ PAYLOAD = {
     "code": "pre_consume_token_quota_failed",
     "message": "token quota is not enough, token remain quota: 积分3.501834, need quota: 积分4.000000",
 }
+USER_QUOTA_PAYLOAD = {
+    "code": "permission_denied",
+    "message": "用户额度不足, 剩余额度: 积分0.000000 (request id: 202612010907479953138948268d9d69pYzftwN)",
+    "data": None,
+}
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -32,12 +37,13 @@ def load_module(name, path):
 
 class CreditErrorTests(unittest.TestCase):
     def test_direct_nested_and_serialized_responses_use_existing_credit_message(self):
-        for body in (PAYLOAD, {"error": PAYLOAD}, json.dumps(PAYLOAD), json.dumps({"error": PAYLOAD})):
-            with self.subTest(body=body), self.assertRaises(NewApiInsufficientCreditsError) as caught:
-                check_newapi_credit_error(body)
-            self.assertEqual(caught.exception.to_dict()["status_code"], 10643)
-            self.assertEqual(caught.exception.to_dict()["data"]["error_type"], "quota_exhausted")
-            self.assertEqual(str(caught.exception), "积分不足,请联系管理员")
+        for payload in (PAYLOAD, USER_QUOTA_PAYLOAD):
+            for body in (payload, {"error": payload}, json.dumps(payload), json.dumps({"error": payload})):
+                with self.subTest(body=body), self.assertRaises(NewApiInsufficientCreditsError) as caught:
+                    check_newapi_credit_error(body)
+                self.assertEqual(caught.exception.to_dict()["status_code"], 10643)
+                self.assertEqual(caught.exception.to_dict()["data"]["error_type"], "quota_exhausted")
+                self.assertEqual(str(caught.exception), "积分不足,请联系管理员")
 
     def test_unrelated_responses_are_preserved(self):
         for body in (
@@ -48,6 +54,10 @@ class CreditErrorTests(unittest.TestCase):
             {"error": "forbidden"},
             {"code": "insufficient_quota", "message": "rate limit"},
             {"code": "invalid_api_key"},
+            {"code": "permission_denied", "message": "Model access denied"},
+            {"code": "permission_denied", "message": None},
+            {"code": "permission_denied", "message": "额度不足"},
+            {"code": "rate_limit", "message": USER_QUOTA_PAYLOAD["message"]},
             {"data": PAYLOAD},
         ):
             with self.subTest(body=body):
@@ -55,7 +65,7 @@ class CreditErrorTests(unittest.TestCase):
 
     def test_model_sdk_error_preserves_cause_for_personal_and_shared_keys(self):
         for personal in (True, False):
-            for body in (PAYLOAD, {"error": PAYLOAD}):
+            for body in (PAYLOAD, {"error": PAYLOAD}, USER_QUOTA_PAYLOAD, {"error": USER_QUOTA_PAYLOAD}):
                 error = PermissionDeniedError(
                     "credit pre-consumption failed",
                     response=Response(403, request=Request("POST", "https://gateway.example/v1/chat/completions")),
@@ -78,6 +88,20 @@ class CreditErrorTests(unittest.TestCase):
         self.assertEqual(classifier.classify_for_event(error).error_type, classifier.ErrorType.QUOTA_EXHAUSTED.value)
         self.assertEqual(
             classifier.classify_for_event(str(error)).error_type, classifier.ErrorType.QUOTA_EXHAUSTED.value
+        )
+        self.assertEqual(classifier.classify_behavior(error), classifier.Behavior.FAIL_FAST)
+
+    def test_user_quota_error_is_classified_before_permission_and_rate_limits(self):
+        classifier = load_module("user_quota_error_classifier", "bisheng/common/services/llm_error_classifier.py")
+        error = PermissionDeniedError(
+            USER_QUOTA_PAYLOAD["message"],
+            response=Response(403, request=Request("POST", "https://gateway.example/v1/chat/completions")),
+            body=USER_QUOTA_PAYLOAD,
+        )
+        self.assertEqual(classifier.classify_for_event(error).error_type, classifier.ErrorType.QUOTA_EXHAUSTED.value)
+        self.assertEqual(
+            classifier.classify_for_event(json.dumps(USER_QUOTA_PAYLOAD, ensure_ascii=False)).error_type,
+            classifier.ErrorType.QUOTA_EXHAUSTED.value,
         )
         self.assertEqual(classifier.classify_behavior(error), classifier.Behavior.FAIL_FAST)
 
@@ -105,7 +129,7 @@ class ApiToolCreditTests(unittest.TestCase):
 
     def test_sync_and_async_tools_reject_credit_errors(self):
         for method in ("get", "post", "put", "delete"):
-            for body in (PAYLOAD, {"error": PAYLOAD}):
+            for body in (PAYLOAD, {"error": PAYLOAD}, USER_QUOTA_PAYLOAD, {"error": USER_QUOTA_PAYLOAD}):
                 for status in (200, 403):
                     tool = self.make_tool(json.dumps(body), status=status, method=method)
                     with self.subTest(method=method, body=body, status=status):
