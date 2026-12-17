@@ -31,8 +31,18 @@ describe('courseware upload', () => {
     expect(mockedRequest.post).not.toHaveBeenCalled();
   });
 
+  it.each([
+    '/minio/lesson%20one.html?token=a%2Bb', 'minio/lesson%20one.html?token=a%2Bb',
+  ])('resolves an uploaded courseware path against the site origin: %s', async url => {
+    mockedRequest.post.mockResolvedValue({ response: { ...file, url } });
+    await expect(uploadHtmlCourseware('<html></html>')).resolves.toEqual({
+      ...file, url: `${window.location.origin}/minio/lesson%20one.html?token=a%2Bb`,
+    });
+  });
+
   it.each([null, { success: false }, { status_code: 500, response: file }, { response: {} },
-    { response: { ...file, url: 'javascript:alert(1)' } }, { response: { ...file, name: '' } },
+    { response: { ...file, url: 'javascript:alert(1)' } }, { response: { ...file, url: '//other.example/lesson.html' } },
+    { response: { ...file, name: '' } },
   ])('rejects invalid or failed responses: %j', async response => {
     mockedRequest.post.mockResolvedValue(response);
     await expect(uploadHtmlCourseware('<html></html>')).rejects.toThrow();
@@ -54,7 +64,13 @@ describe('courseware downloads', () => {
   it('downloads the original source without needing cloud CORS or an attachment header', async () => {
     const source = '<html><body>original lesson</body></html>';
     const result = await downloadHtmlCourseware(file.url, 'lesson', source);
-    expect(await result.blob.text()).toBe(source);
+    const text = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(result.blob);
+    });
+    expect(text).toBe(source);
     expect(result.filename).toBe('lesson.html');
     expect(mockedRequest.get).not.toHaveBeenCalled();
   });
@@ -69,11 +85,12 @@ describe('courseware downloads', () => {
     }));
   });
 
-  it.each([new Blob([], { type: 'text/html' }), new Blob(['{"error":"denied"}'], { type: 'application/json' })])
-    ('rejects empty and error responses', async blob => {
-      mockedRequest.get.mockResolvedValue(blob);
-      await expect(downloadHtmlCourseware(file.url, file.name)).rejects.toThrow();
-    });
+  it.each([
+    new Blob([], { type: 'text/html' }), new Blob(['{"error":"denied"}'], { type: 'application/json' }),
+  ])('rejects empty and error responses', async blob => {
+    mockedRequest.get.mockResolvedValue(blob);
+    await expect(downloadHtmlCourseware(file.url, file.name)).rejects.toThrow();
+  });
 
   it('surfaces a failed cloud read instead of opening the URL in another tab', async () => {
     mockedRequest.get.mockRejectedValue(new Error('CORS unavailable'));

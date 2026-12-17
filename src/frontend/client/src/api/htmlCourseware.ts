@@ -3,10 +3,13 @@ import type { ExportedFile } from '~/api/messageExport';
 
 export type UploadedCourseware = { name: string; url: string };
 
-export function parseCoursewareUrl(value: unknown): string | null {
+export function parseCoursewareUrl(value: unknown, origin?: string): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   try {
-    const url = new URL(value);
+    const input = value.trim();
+    const base = /^(?:[a-z][a-z\d+.-]*:|[?#])/i.test(input) ? undefined : origin;
+    const url = new URL(input, base);
+    if (base && url.origin !== base) return null;
     return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
   } catch {
     return null;
@@ -32,7 +35,7 @@ export async function uploadHtmlCourseware(html: string): Promise<UploadedCourse
   }
   const data = 'response' in response ? response.response : response;
   if (!isRecord(data)) throw new Error('Invalid courseware response');
-  const url = parseCoursewareUrl(data.url);
+  const url = parseCoursewareUrl(data.url, window.location.origin);
   if (!url || typeof data.name !== 'string' || !data.name.trim()) {
     throw new Error('Invalid courseware file');
   }
@@ -53,6 +56,7 @@ export async function downloadHtmlCourseware(url: string, name: string, source?:
     || !/^(text\/(html|plain)|application\/(xhtml\+xml|octet-stream))(;|$)/i.test(blob.type)) {
     throw new Error('Invalid courseware download');
   }
+  // eslint-disable-next-line no-control-regex -- Control characters are invalid in filenames.
   const safeName = name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').trim().slice(0, 120) || 'courseware';
   return {
     blob, filename: /\.html?$/i.test(safeName) ? safeName : `${safeName}.html`, mimeType: 'text/html',
