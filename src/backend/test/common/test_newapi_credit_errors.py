@@ -24,6 +24,12 @@ USER_QUOTA_PAYLOAD = {
     "message": "用户额度不足, 剩余额度: 积分0.000000 (request id: 202612010907479953138948268d9d69pYzftwN)",
     "data": None,
 }
+SDK_USER_QUOTA_PAYLOAD = {
+    "code": "insufficient_user_quota",
+    "message": "用户额度不足, 剩余额度: 积分0.000000 (request id: example)",
+    "type": "new_api_error",
+    "param": "",
+}
 BACKEND = Path(__file__).resolve().parents[2]
 
 
@@ -37,7 +43,7 @@ def load_module(name, path):
 
 class CreditErrorTests(unittest.TestCase):
     def test_direct_nested_and_serialized_responses_use_existing_credit_message(self):
-        for payload in (PAYLOAD, USER_QUOTA_PAYLOAD):
+        for payload in (PAYLOAD, USER_QUOTA_PAYLOAD, SDK_USER_QUOTA_PAYLOAD):
             for body in (payload, {"error": payload}, json.dumps(payload), json.dumps({"error": payload})):
                 with self.subTest(body=body), self.assertRaises(NewApiInsufficientCreditsError) as caught:
                     check_newapi_credit_error(body)
@@ -65,7 +71,14 @@ class CreditErrorTests(unittest.TestCase):
 
     def test_model_sdk_error_preserves_cause_for_personal_and_shared_keys(self):
         for personal in (True, False):
-            for body in (PAYLOAD, {"error": PAYLOAD}, USER_QUOTA_PAYLOAD, {"error": USER_QUOTA_PAYLOAD}):
+            for body in (
+                PAYLOAD,
+                {"error": PAYLOAD},
+                USER_QUOTA_PAYLOAD,
+                {"error": USER_QUOTA_PAYLOAD},
+                SDK_USER_QUOTA_PAYLOAD,
+                {"error": SDK_USER_QUOTA_PAYLOAD},
+            ):
                 error = PermissionDeniedError(
                     "credit pre-consumption failed",
                     response=Response(403, request=Request("POST", "https://gateway.example/v1/chat/completions")),
@@ -78,9 +91,10 @@ class CreditErrorTests(unittest.TestCase):
 
     def test_sdk_code_is_recognized_without_a_body(self):
         error = RuntimeError("request failed")
-        error.code = PAYLOAD["code"]
-        with self.assertRaises(NewApiInsufficientCreditsError):
-            check_personal_model_error(error, False)
+        for code in (PAYLOAD["code"], SDK_USER_QUOTA_PAYLOAD["code"]):
+            error.code = code
+            with self.subTest(code=code), self.assertRaises(NewApiInsufficientCreditsError):
+                check_personal_model_error(error, False)
 
     def test_translated_errors_keep_quota_label_after_workflow_serialization(self):
         classifier = load_module("quota_error_classifier", "bisheng/common/services/llm_error_classifier.py")
@@ -89,6 +103,16 @@ class CreditErrorTests(unittest.TestCase):
         self.assertEqual(
             classifier.classify_for_event(str(error)).error_type, classifier.ErrorType.QUOTA_EXHAUSTED.value
         )
+        self.assertEqual(classifier.classify_behavior(error), classifier.Behavior.FAIL_FAST)
+
+    def test_sdk_user_quota_code_is_classified_without_message_text(self):
+        classifier = load_module("sdk_quota_classifier", "bisheng/common/services/llm_error_classifier.py")
+        error = PermissionDeniedError(
+            "Request failed",
+            response=Response(403, request=Request("POST", "https://gateway.example/v1/chat/completions")),
+            body={"error": {"code": "insufficient_user_quota"}},
+        )
+        self.assertEqual(classifier.classify_for_event(error).error_type, classifier.ErrorType.QUOTA_EXHAUSTED.value)
         self.assertEqual(classifier.classify_behavior(error), classifier.Behavior.FAIL_FAST)
 
     def test_user_quota_error_is_classified_before_permission_and_rate_limits(self):
@@ -129,7 +153,14 @@ class ApiToolCreditTests(unittest.TestCase):
 
     def test_sync_and_async_tools_reject_credit_errors(self):
         for method in ("get", "post", "put", "delete"):
-            for body in (PAYLOAD, {"error": PAYLOAD}, USER_QUOTA_PAYLOAD, {"error": USER_QUOTA_PAYLOAD}):
+            for body in (
+                PAYLOAD,
+                {"error": PAYLOAD},
+                USER_QUOTA_PAYLOAD,
+                {"error": USER_QUOTA_PAYLOAD},
+                SDK_USER_QUOTA_PAYLOAD,
+                {"error": SDK_USER_QUOTA_PAYLOAD},
+            ):
                 for status in (200, 403):
                     tool = self.make_tool(json.dumps(body), status=status, method=method)
                     with self.subTest(method=method, body=body, status=status):

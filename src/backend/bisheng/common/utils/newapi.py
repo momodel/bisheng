@@ -24,7 +24,7 @@ def check_newapi_credit_error(body: object) -> None:
     user_quota_exhausted = (
         code == "permission_denied" and isinstance(message, str) and message.startswith("用户额度不足")
     )
-    if code == "pre_consume_token_quota_failed" or user_quota_exhausted:
+    if code in ("pre_consume_token_quota_failed", "insufficient_user_quota") or user_quota_exhausted:
         raise NewApiInsufficientCreditsError(
             error_type="quota_exhausted", detail=json.dumps(details, ensure_ascii=False)
         )

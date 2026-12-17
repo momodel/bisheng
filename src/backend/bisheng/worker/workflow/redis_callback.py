@@ -28,9 +28,11 @@ from bisheng.common.errcode.flow import (
     WorkFlowWaitUserTimeoutError,
 )
 from bisheng.common.errcode.http_error import ServerError
+from bisheng.common.errcode.user import NewApiInsufficientCreditsError
 from bisheng.common.schemas.telemetry.event_data_schema import NewMessageSessionEventData
 from bisheng.common.services import telemetry_service
 from bisheng.common.services.config_service import settings
+from bisheng.common.services.llm_error_classifier import ErrorType, label_text
 from bisheng.common.utils.title_generator import generate_conversation_title_sync
 from bisheng.core.cache.redis_manager import get_redis_client_sync
 from bisheng.core.logger import trace_id_var
@@ -190,6 +192,10 @@ class RedisCallback(BaseCallback):
         )
 
     def parse_workflow_failed(self, status_info: dict) -> ChatResponse | None:
+        if label_text(status_info["reason"]) == ErrorType.QUOTA_EXHAUSTED:
+            return self.build_chat_response(
+                WorkflowEventType.Error.value, "over", message=NewApiInsufficientCreditsError().to_dict()
+            )
         if status_info["reason"].find("-- has run more than the maximum number of times") != -1:
             return self.build_chat_response(
                 WorkflowEventType.Error.value,
@@ -602,9 +608,7 @@ class RedisCallback(BaseCallback):
                         user_id=self.user_id,
                     )
                 )
-                thread_pool.submit(
-                    f"workflow_generate_title_{self.chat_id}", self.generate_session_title
-                )
+                thread_pool.submit(f"workflow_generate_title_{self.chat_id}", self.generate_session_title)
 
                 # RecordTelemetryJournal
                 telemetry_service.log_event_sync(
